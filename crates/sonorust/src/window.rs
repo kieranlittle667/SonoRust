@@ -37,6 +37,8 @@ use crate::{
 const ID_PLAY: i32 = 10_001;
 const ID_NEXT: i32 = 10_002;
 const ID_PREVIOUS: i32 = 10_003;
+const ID_ALARMS: i32 = 10_401;
+const ID_SNOOZE: i32 = 10_402;
 const ID_LOUDER: i32 = 10_004;
 const ID_SOFTER: i32 = 10_005;
 const ID_REFRESH: i32 = 10_006;
@@ -88,6 +90,8 @@ const ID_KEEP_NOW: i32 = 10_028;
 const ID_PIN: i32 = 10_029;
 const ID_OPEN_SOURCE: i32 = 10_030;
 
+mod alarms;
+
 const TICK_MS: i32 = 2_500;
 mod groups;
 
@@ -135,7 +139,9 @@ Sonos-afspeellijsten: Control+Shift+L zet wat je geselecteerd hebt in een afspee
 In een geopende afspeellijst werken Delete, Alt+omhoog en Alt+omlaag zoals in de wachtrij. \
 In de map Sonos-afspeellijsten verwijdert Delete een hele lijst en wijzigt F2 de naam.\n\n\
 Afspelen uit een bron vervangt de wachtrij van de speaker. Radio laat de wachtrij staan. \
-Bij radio starten vorige en volgende de zender ervoor of erna uit de lijst waaruit je de zender startte.",
+Bij radio starten vorige en volgende de zender ervoor of erna uit de lijst waaruit je de zender startte.\n\n\
+Wekkers: Control+Shift+A toont alle wekkers van je Sonos-systeem. Je kunt ze daar maken, wijzigen, aan- en uitzetten en verwijderen. \
+Control+Shift+Z stelt een wekker die afgaat 10 minuten uit.",
         "Sources: Enter opens a folder or plays something. Backspace goes back. \
 Control+Enter plays a whole folder. Control+Shift+Enter adds something to the end of the queue. What you use often comes first.\n\n\
 Links: Control+L also plays a link to a track, album or playlist from Spotify, Apple Music, Tidal or Deezer.\n\n\
@@ -167,7 +173,9 @@ Sonos playlists: Control+Shift+L adds what you have selected to a playlist, or t
 In an open playlist, Delete, Alt+Up and Alt+Down work as they do in the queue. \
 In the Sonos playlists folder, Delete deletes a whole playlist and F2 renames it.\n\n\
 Playing from a source replaces the speaker's queue. Radio leaves the queue as it is. \
-With radio, previous and next start the station before or after it in the list you started it from."
+With radio, previous and next start the station before or after it in the list you started it from.\n\n\
+Alarms: Control+Shift+A shows every alarm in your Sonos system. You can add, change, turn on or off and delete them there. \
+Control+Shift+Z snoozes an alarm that is going off for 10 minutes."
     )
 }
 
@@ -625,6 +633,8 @@ fn menu_bar() -> MenuBar {
     speakers.append(ID_FADE, t!("Langzaam naar een volume...", "Fade to a volume..."), "", ItemKind::Normal);
     item(&speakers, ID_SETTINGS, t!("Instellingen van speaker...", "Speaker settings..."), "Ctrl+I");
     item(&speakers, ID_REFRESH, t!("Opnieuw zoeken", "Search again"), "F5");
+    item(&speakers, ID_ALARMS, t!("Wekkers...", "Alarms..."), "Ctrl+Shift+A");
+    item(&speakers, ID_SNOOZE, t!("Wekker 10 minuten uitstellen", "Snooze alarm for 10 minutes"), "Ctrl+Shift+Z");
     let go = Menu::builder().build();
     item(&go, ID_SOURCES, t!("Bronnen", "Sources"), "Ctrl+1");
     item(&go, ID_SPEAKERS, "Speakers", "Ctrl+2");
@@ -851,6 +861,8 @@ impl Window {
             ID_SOFTER => self.nudge(-2),
             ID_GROUP_LOUDER => self.nudge_group(2),
             ID_GROUP_SOFTER => self.nudge_group(-2),
+            ID_ALARMS => self.open_alarms(),
+            ID_SNOOZE => self.snooze(),
             ID_SETTINGS => self.settings(),
             ID_GROUP => self.edit_group(),
             ID_LEAVE => self.leave_group(),
