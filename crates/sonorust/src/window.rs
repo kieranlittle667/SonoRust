@@ -24,6 +24,7 @@ use airtandem_upnp::{
 use wx_utils::{menu_label, post_to_ui, window_geometry};
 use wxdragon::{prelude::*, utils::BrowserLaunchFlags};
 
+use self::inputs::Connection;
 use crate::{
     lang::{t, tf},
     live::{self, Live},
@@ -101,6 +102,8 @@ Dat kan ook in Alle muziekdiensten. Delete haalt een dienst uit de bronnen. Zoek
 Sonos-favorieten: Control+D zet wat je geselecteerd hebt bij je favorieten, Control+Shift+D wat er nu speelt. \
 Delete haalt in de map Sonos-favorieten een favoriet weg. Elke Sonos-app ziet dezelfde favorieten.\n\n\
 Radiostreams: Control+O opent een PLS- of M3U-bestand, Control+L een internetadres. Ze komen in de map Mijn radiostreams. Delete haalt een stream daar weg.\n\n\
+Tv en lijningang: in deze map staan de aansluitingen van je speakers. Enter laat er een horen. Een lijningang klinkt op de gekozen speakers. \
+De tv klinkt op de soundbar zelf, en ook op de andere gekozen speakers als je de soundbar met de spatiebalk hebt gekozen.\n\n\
 Wachtrij: Control+4 toont wat er klaarstaat op de gekozen speakers. Enter start een nummer, Delete haalt het weg.\n\n\
 Speakers: wat speelt wordt vanzelf gekozen, en speelt er niets, dan alle speakers. Spatie kiest een speaker of laat hem los, Enter kiest alleen die speaker en zijn groep. \
 Daarna blijft jouw keuze staan, tot je F5 drukt. Wat je afspeelt klinkt op alle gekozen speakers.\n\n\
@@ -125,6 +128,8 @@ This also works in All music services. Delete takes a service out of the sources
 Sonos favorites: Control+D adds what you have selected to your favorites, Control+Shift+D what is playing now. \
 In the Sonos favorites folder, Delete removes a favorite. Every Sonos app sees the same favorites.\n\n\
 Radio streams: Control+O opens a PLS or M3U file, Control+L an internet address. They go in the My radio streams folder. Delete removes a stream there.\n\n\
+TV and line-in: this folder has the inputs of your speakers. Enter plays one. Line-in is heard on the chosen speakers. \
+The TV is heard on the soundbar itself, and on the other chosen speakers too if you chose the soundbar with the space bar.\n\n\
 Queue: Control+4 shows what is lined up on the chosen speakers. Enter starts a track, Delete removes it.\n\n\
 Speakers: what is playing is chosen automatically, and if nothing is playing, all speakers are. Space chooses a speaker or releases it, Enter chooses only that speaker and its group. \
 After that your choice stays until you press F5. What you play is heard on all chosen speakers.\n\n\
@@ -156,6 +161,9 @@ enum Thing {
     AllServices,
     /// De map met eigen radiostreams.
     Streams,
+    /// De map met tv's en lijningangen.
+    Inputs,
+    Input(Connection),
     /// Een nummer in de wachtrij. De plek volgt uit de plek in de lijst.
     Queued(Item),
 }
@@ -166,11 +174,14 @@ enum Place {
     Fixed,
     Results,
     Streams,
+    Inputs,
     Sonos(String),
     Service(Arc<Service>, String),
     /// De wachtrij van de speaker die een groep leidt.
     Queue(Box<Renderer>),
 }
+
+mod inputs;
 
 /// Een geopende map in de bronnen.
 struct Level {
@@ -227,6 +238,7 @@ fn home(catalog: Option<&Catalog>) -> Level {
     if !own::streams().is_empty() {
         things.push(Thing::Streams);
     }
+    things.push(Thing::Inputs);
     // Eerst wat is vastgezet, dan wat vaak gebruikt is; de rest houdt zijn volgorde.
     things.sort_by_key(|t| Reverse((pinned(t), thing_key(t).map_or(0, |k| own::uses(&k)))));
     if catalog.is_some() {
@@ -246,7 +258,8 @@ fn thing_key(thing: &Thing) -> Option<String> {
         Thing::Sonos(item) => Some(item.id.clone()),
         Thing::Service(service) | Thing::In(service, _) => Some(service.key()),
         Thing::Streams => Some("streams".into()),
-        Thing::AllServices | Thing::Queued(_) => None,
+        Thing::Inputs => Some("ingangen".into()),
+        Thing::AllServices | Thing::Queued(_) | Thing::Input(_) => None,
     }
 }
 
@@ -263,6 +276,8 @@ fn thing_row(thing: &Thing, results: bool) -> String {
         Thing::Service(service) => tf!("{}, map", "{}, folder", service.name),
         Thing::AllServices => t!("Alle muziekdiensten, map", "All music services, folder").into(),
         Thing::Streams => t!("Mijn radiostreams, map", "My radio streams, folder").into(),
+        Thing::Inputs => t!("Tv en lijningang, map", "TV and line-in, folder").into(),
+        Thing::Input(connection) => connection.row(),
         Thing::In(service, entry) => {
             let mut row =
                 if entry.title.is_empty() { t!("Zonder titel", "Untitled").to_owned() } else { entry.title.clone() };
@@ -1506,6 +1521,7 @@ impl Window {
                 }
             }
             Some(Some(Thing::Queued(item))) => self.play_queued(item),
+            Some(Some(Thing::Inputs)) => self.open_inputs(),
             Some(Some(_)) => self.play_selected(),
             Some(None) => self.load_more(),
             None => {}
@@ -1560,7 +1576,7 @@ impl Window {
                     );
                 }
             }
-            Place::Fixed | Place::Results | Place::Streams => {}
+            Place::Fixed | Place::Results | Place::Streams | Place::Inputs => {}
         }
     }
 
@@ -2205,6 +2221,13 @@ impl Window {
                 let catalog = self.catalog()?;
                 (catalog.playable(&service, &entry), Some(service))
             }
+            Some(Some(Thing::Input(_))) => {
+                self.say(t!(
+                    "De tv en de lijningang kunnen niet in de wachtrij.",
+                    "The TV and line-in can't go in the queue."
+                ));
+                return None;
+            }
             Some(Some(_)) => {
                 self.say(t!(
                     "Dit kan niet in een keer worden afgespeeld. Open het met Enter.",
@@ -2441,6 +2464,10 @@ impl Window {
     }
 
     fn play_selected(&self) {
+        if let Some(Some(Thing::Input(connection))) = self.selected_thing() {
+            self.play_input(connection);
+            return;
+        }
         if let Some(Some(Thing::Queued(item))) = self.selected_thing() {
             self.play_queued(item);
             return;
