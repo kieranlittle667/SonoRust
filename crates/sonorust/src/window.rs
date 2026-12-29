@@ -62,6 +62,10 @@ const ID_UNGROUP_ALL: i32 = 10_104;
 const ID_MOVE_MUSIC: i32 = 10_105;
 const ID_ONLY: i32 = 10_106;
 const ID_LOG_OUT: i32 = 10_018;
+const ID_ABOUT_SPEAKER: i32 = 10_601;
+const ID_RENAME_ROOM: i32 = 10_602;
+const ID_MAKE_PAIR: i32 = 10_603;
+const ID_SEPARATE_PAIR: i32 = 10_604;
 const ID_QUEUE: i32 = 10_019;
 const ID_ENQUEUE: i32 = 10_020;
 const ID_PLAY_NEXT: i32 = 10_301;
@@ -109,6 +113,8 @@ fn paused() -> &'static str {
     t!("Gepauzeerd.", "Paused.")
 }
 
+mod room;
+
 fn keys() -> &'static str {
     t!(
         "Bronnen: Enter opent een map of speelt iets af. Backspace gaat terug. \
@@ -135,6 +141,8 @@ Control+Shift+P: alles pauzeren, in elke kamer\nControl+E: slaaptimer\nControl+M
 Control+spatie of Control+P: afspelen of pauzeren\nControl+rechts of Control+N: volgende\nControl+links of Control+B: vorige\nControl+H: shuffle aan of uit\n\
 Control+omhoog en Control+omlaag: volume van de geselecteerde speaker\nControl+Shift+omhoog en Control+Shift+omlaag: volume van de hele groep\nControl+I: instellingen van de geselecteerde speaker, zoals nachtgeluid, sub en surrounds van een soundbar\n\
 Control+S: stream starten of stoppen\nF5: opnieuw zoeken naar speakers en ze weer vanzelf laten kiezen\nF1: deze uitleg\n\n\
+Informatie: Control+Shift+I toont het model, de versie en het IP-adres van de geselecteerde speaker. \
+In het menu Speakers kun je hem een andere naam geven, en een stereopaar maken of uit elkaar halen.\n\n\
 Geluid van deze pc: de lijst toont vanzelf de apps die geluid maken. Tijdens een stream klinkt de app alleen op de speakers. \
 Je schermlezer blijft altijd op de pc.\n\n\
 Wachtrij wijzigen: Alt+omhoog en Alt+omlaag verplaatsen een nummer. Control+Shift+N speelt iets uit de bronnen na het huidige nummer. \
@@ -170,6 +178,8 @@ Control+Shift+P: pause everything, in every room\nControl+E: sleep timer\nContro
 Control+Space or Control+P: play or pause\nControl+Right or Control+N: next\nControl+Left or Control+B: previous\nControl+H: shuffle on or off\n\
 Control+Up and Control+Down: volume of the selected speaker\nControl+Shift+Up and Control+Shift+Down: volume of the whole group\nControl+I: settings of the selected speaker, such as night sound, sub and surrounds on a soundbar\n\
 Control+S: start or stop the stream\nF5: search for speakers again and let them be chosen automatically\nF1: this help\n\n\
+Information: Control+Shift+I shows the model, version and IP address of the selected speaker. \
+In the Speakers menu you can rename it, and make or separate a stereo pair.\n\n\
 Sound from this PC: the list shows the apps that make sound by itself. During a stream the app is only heard on the speakers. \
 Your screen reader always stays on the PC.\n\n\
 Changing the queue: Alt+Up and Alt+Down move a track. Control+Shift+N plays something from the sources after the current track. \
@@ -639,6 +649,14 @@ fn menu_bar() -> MenuBar {
     item(&speakers, ID_GROUP_MUTE, t!("Hele groep dempen aan of uit", "Mute or unmute whole group"), "Ctrl+Shift+M");
     speakers.append(ID_FADE, t!("Langzaam naar een volume...", "Fade to a volume..."), "", ItemKind::Normal);
     item(&speakers, ID_SETTINGS, t!("Instellingen van speaker...", "Speaker settings..."), "Ctrl+I");
+    item(&speakers, ID_ABOUT_SPEAKER, t!("Informatie over speaker...", "Speaker information..."), "Ctrl+Shift+I");
+    for (id, label) in [
+        (ID_RENAME_ROOM, t!("Naam van speaker wijzigen...", "Rename speaker...")),
+        (ID_MAKE_PAIR, t!("Stereopaar maken...", "Make stereo pair...")),
+        (ID_SEPARATE_PAIR, t!("Stereopaar uit elkaar halen...", "Separate stereo pair...")),
+    ] {
+        speakers.append(id, label, "", ItemKind::Normal);
+    }
     item(&speakers, ID_REFRESH, t!("Opnieuw zoeken", "Search again"), "F5");
     item(&speakers, ID_ALARMS, t!("Wekkers...", "Alarms..."), "Ctrl+Shift+A");
     item(&speakers, ID_SNOOZE, t!("Wekker 10 minuten uitstellen", "Snooze alarm for 10 minutes"), "Ctrl+Shift+Z");
@@ -879,6 +897,10 @@ impl Window {
             ID_MOVE_MUSIC => self.move_music(),
             ID_ONLY => self.choose_only(),
             ID_LOG_OUT => self.log_out(),
+            ID_ABOUT_SPEAKER => self.about_speaker(),
+            ID_RENAME_ROOM => self.rename_room(),
+            ID_MAKE_PAIR => self.make_pair(),
+            ID_SEPARATE_PAIR => self.separate_pair(),
             ID_QUEUE => self.open_queue(),
             ID_ENQUEUE => self.enqueue_selected(),
             ID_PLAY_NEXT => self.play_next(),
