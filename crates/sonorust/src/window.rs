@@ -6,6 +6,7 @@ use std::{
     cell::{Cell, RefCell},
     cmp::Reverse,
     collections::HashMap,
+    path::PathBuf,
     rc::Rc,
     sync::{
         Arc,
@@ -26,6 +27,7 @@ use wxdragon::{prelude::*, utils::BrowserLaunchFlags};
 
 use self::inputs::Connection;
 use crate::{
+    files::{self, Files},
     lang::{t, tf},
     live::{self, Live},
     now::{self, Now},
@@ -83,6 +85,7 @@ const ID_GROUP_MUTE: i32 = 10_209;
 const ID_FADE: i32 = 10_210;
 const ID_OPEN_FILE: i32 = 10_023;
 const ID_OPEN_ADDRESS: i32 = 10_024;
+const ID_PLAY_FILES: i32 = 10_501;
 const ID_NOW: i32 = 10_025;
 const ID_TELL_NOW: i32 = 10_026;
 const ID_KEEP: i32 = 10_027;
@@ -113,6 +116,7 @@ Control+Enter speelt een hele map af. Control+Shift+Enter zet iets achteraan in 
 Links: Control+L speelt ook een link af naar een nummer, album of afspeellijst van Spotify, Apple Music, Tidal of Deezer.\n\n\
 Muziekdiensten vastzetten: Control+K zet een dienst vast bovenaan de bronnen, of haalt hem er weer uit. \
 Dat kan ook in Alle muziekdiensten. Delete haalt een dienst uit de bronnen. Zoeken in al je bronnen gebruikt dezelfde diensten.\n\n\
+Bestanden: Control+Shift+O speelt geluidsbestanden van deze pc af. De speaker haalt ze hier op, dus laat SonoRust zolang open.\n\n\
 Sonos-favorieten: Control+D zet wat je geselecteerd hebt bij je favorieten, Control+Shift+D wat er nu speelt. \
 Delete haalt in de map Sonos-favorieten een favoriet weg, F2 wijzigt de naam. Elke Sonos-app ziet dezelfde favorieten.\n\n\
 Radiostreams: Control+O opent een PLS- of M3U-bestand, Control+L een internetadres. Ze komen in de map Mijn radiostreams. Delete haalt een stream daar weg.\n\n\
@@ -147,6 +151,7 @@ Control+Enter plays a whole folder. Control+Shift+Enter adds something to the en
 Links: Control+L also plays a link to a track, album or playlist from Spotify, Apple Music, Tidal or Deezer.\n\n\
 Pinning music services: Control+K pins a service at the top of the sources, or takes it out again. \
 This also works in All music services. Delete takes a service out of the sources. Searching all your sources uses the same services.\n\n\
+Files: Control+Shift+O plays audio files from this PC. The speaker fetches them from here, so leave SonoRust open while they play.\n\n\
 Sonos favorites: Control+D adds what you have selected to your favorites, Control+Shift+D what is playing now. \
 In the Sonos favorites folder, Delete removes a favorite and F2 renames it. Every Sonos app sees the same favorites.\n\n\
 Radio streams: Control+O opens a PLS or M3U file, Control+L an internet address. They go in the My radio streams folder. Delete removes a stream there.\n\n\
@@ -442,6 +447,7 @@ struct State {
     levels: Vec<Level>,
     apps: Vec<AppEntry>,
     live: Option<Live>,
+    files: Option<Files>,
     /// Er loopt iets waarop gewacht moet worden voordat het volgende kan.
     busy: bool,
     polling: bool,
@@ -569,6 +575,7 @@ fn menu_bar() -> MenuBar {
     item(&play, ID_TELL_NOW, t!("Voorlezen wat er speelt", "Read what is playing"), "Ctrl+T");
     play.append(ID_OPEN_SOURCE, t!("Geselecteerde bron openen", "Open selected source"), "", ItemKind::Normal);
     item(&play, ID_PLAY_FOLDER, t!("Geselecteerde bron afspelen", "Play selected source"), "Ctrl+Enter");
+    item(&play, ID_PLAY_FILES, t!("Bestanden van deze pc afspelen...", "Play files from this PC..."), "Ctrl+Shift+O");
     item(&play, ID_OPEN_FILE, t!("Radiobestand openen...", "Open radio file..."), "Ctrl+O");
     item(&play, ID_OPEN_ADDRESS, t!("Adres of link openen...", "Open address or link..."), "Ctrl+L");
     item(&play, ID_ENQUEUE, t!("Toevoegen aan wachtrij", "Add to queue"), "Ctrl+Shift+Enter");
@@ -729,6 +736,7 @@ impl Window {
             levels: vec![home(None)],
             apps: Vec::new(),
             live: None,
+            files: None,
             busy: false,
             polling: false,
             touched: HashMap::new(),
@@ -886,6 +894,7 @@ impl Window {
             ID_KEEP => self.keep_selected(),
             ID_KEEP_NOW => self.keep_playing(),
             ID_OPEN_FILE => self.open_file(),
+            ID_PLAY_FILES => self.play_files(),
             ID_OPEN_ADDRESS => self.open_address(),
             ID_SHUFFLE => self.toggle_shuffle(),
             ID_REPEAT => self.change_repeat(),
@@ -1755,6 +1764,44 @@ impl Window {
         let mut level = Level::new(t!("Mijn radiostreams", "My radio streams").into(), Place::Streams, things, total);
         level.selected = selected as u32;
         self.enter(level);
+    }
+
+    fn play_files(&self) {
+        let pattern = files::pattern();
+        let dialog = FileDialog::builder(&self.frame)
+            .with_message(t!("Bestanden afspelen", "Play files"))
+            .with_wildcard(&tf!("Geluidsbestanden|{pattern}", "Audio files|{pattern}"))
+            .with_style(FileDialogStyle::Open | FileDialogStyle::FileMustExist | FileDialogStyle::Multiple)
+            .build();
+        if dialog.show_modal() != ID_OK {
+            return;
+        }
+        let paths: Vec<PathBuf> = dialog.get_paths().into_iter().map(PathBuf::from).collect();
+        let Some((all, chosen)) = self.targets() else {
+            return;
+        };
+        if !self.begin() {
+            return;
+        }
+        self.say(t!("Bestanden klaarzetten.", "Setting up the files."));
+        background(
+            move || speakers::gather(&all, &chosen).and_then(|lead| Files::play(paths, lead)),
+            |w, result| {
+                w.done();
+                match result {
+                    Ok((files, count)) => {
+                        w.state.borrow_mut().files = Some(files);
+                        w.say(&if count == 1 {
+                            t!("Het bestand speelt.", "The file is playing.").to_owned()
+                        } else {
+                            tf!("{count} bestanden spelen.", "{count} files are playing.")
+                        });
+                    }
+                    Err(why) => w.say(&tf!("Afspelen lukte niet: {why}.", "Playing failed: {why}.")),
+                }
+                w.poll();
+            },
+        );
     }
 
     fn open_file(&self) {
@@ -2741,6 +2788,10 @@ impl Window {
         let live = self.state.borrow_mut().live.take();
         if let Some(live) = live {
             live.stop();
+        }
+        let files = self.state.borrow_mut().files.take();
+        if let Some(files) = files {
+            files.stop();
         }
     }
 }
